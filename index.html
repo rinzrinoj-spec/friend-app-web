@@ -43,10 +43,34 @@
 
   <title>Friend App</title>
   <link rel="manifest" href="manifest.json">
-<script>(function(){function f(again){var m=/^#join=([A-Za-z0-9]{10})$/.exec(location.hash);if(m){history.replaceState(null,"",location.pathname+"?join="+m[1]);if(again)location.reload()}}f(false);addEventListener("hashchange",function(){f(true)})})()</script>
+<script>(function(){function f(again){var m=/^#(join|family)=([A-Za-z0-9]{10})$/.exec(location.hash);if(m){history.replaceState(null,"",location.pathname+"?"+m[1]+"="+m[2]);if(again)location.reload()}}f(false);addEventListener("hashchange",function(){f(true)})})()</script>
 <meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>html,body{background:#fff7fe;overscroll-behavior:none}@media(prefers-color-scheme:dark){html,body{background:#151218}}</style>
+<style>
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font:16px -apple-system,Roboto,sans-serif;color:#5b2a6e;background:#fff7fe;z-index:9;text-align:center;padding:24px}
+#start img{width:88px;border-radius:22px}#start button{font:inherit;border:0;border-radius:24px;padding:12px 24px;background:#5b2a6e;color:#fff;display:none}
+@media(prefers-color-scheme:dark){#start{background:#151218;color:#ecdcf3}}
+</style>
+<script>
+// Never a blank page: a start picture until the app is drawn, and a way out if it does not come.
+(function () {
+  var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), drawn = false;
+  window.friendIos = ios;
+  function box() { return document.getElementById('start'); }
+  function stuck(t) { if (drawn || !box()) return; box().querySelector('p').textContent = t; box().querySelector('button').style.display = 'block'; }
+  addEventListener('DOMContentLoaded', function () {
+    var d = document.createElement('div'); d.id = 'start'; d.innerHTML = '<img src="icons/Icon-192.png" alt=""><p>Opening Friend App\u2026</p><button onclick="location.reload()">Try again</button>'; document.body.appendChild(d);
+    setTimeout(function () { stuck(navigator.onLine ? 'This is taking long. The connection may be slow.' : 'No internet connection.'); }, 20000);
+  });
+  addEventListener('flutter-first-frame', function () { drawn = true; if (box()) box().remove(); });
+  addEventListener('error', function (e) { if (!drawn && e.target && e.target.tagName === 'SCRIPT') stuck('Friend App could not be loaded.'); }, true);
+  // iPhone keeps a frozen copy of pages one swipes away from; its drawing surface is dead, so load afresh.
+  addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
+  // Safari's own edge swipe would leave the app; inside the app the swipe belongs to the app.
+  if (ios) addEventListener('touchstart', function (e) { var x = e.touches[0].pageX; if (x < 26 || x > innerWidth - 26) e.preventDefault(); }, { passive: false });
+})();
+</script>
 <script>
 // Offers to keep the app on the home screen. Used by lib/install_web.dart.
 (function () {
@@ -67,6 +91,8 @@
   addEventListener('appinstalled', function () { ask = null; me.way = function () { return ''; }; tell(); });
 })();
 </script>
+<script src="voice.js"></script>
+<script src="device.js"></script>
 </head>
 <body>
   <!--
