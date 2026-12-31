@@ -47,6 +47,26 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>html,body{background:#fff7fe;overscroll-behavior:none}@media(prefers-color-scheme:dark){html,body{background:#151218}}</style>
+<script>
+// Offers to keep the app on the home screen. Used by lib/install_web.dart.
+(function () {
+  var ask = null, ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), android = /Android/.test(ua);
+  var me = window.friendInstall = {
+    changed: null,
+    way: function () {
+      if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) return '';
+      return ask ? 'prompt' : android ? 'chrome' : ios ? 'share' : '';
+    },
+    go: function () {
+      if (ask) { var a = ask; ask = null; a.prompt(); a.userChoice.then(function (r) { if (r.outcome !== 'accepted') ask = a; tell(); }); return; }
+      if (android) location.href = 'intent://' + location.host + location.pathname + location.search + '#Intent;scheme=https;package=com.android.chrome;end';
+    }
+  };
+  function tell() { if (me.changed) me.changed(); }
+  addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); ask = e; tell(); });
+  addEventListener('appinstalled', function () { ask = null; me.way = function () { return ''; }; tell(); });
+})();
+</script>
 </head>
 <body>
   <!--
