@@ -11,10 +11,12 @@
     var wave = false, asked = false, calm = 0, ping = 0, ear2 = null, got = 0; // The second way: open, asked for, when last needed.
     function rides(p) { return wave && !p.up && Date.now() - (p.near || 0) < 16000; }
     function riders() { var n = 0; each(function (p) { if (rides(p)) n++; }); return n; }
-    function air(a) { if (wave) radio.send(JSON.stringify({ f: my, s: session, m: self.mic() ? 1 : 0, a: a || '' })); }
+    function air(a, end) { if (wave) radio.send(JSON.stringify({ f: my, s: session, m: self.mic() ? 1 : 0, a: a || '', o: window.friendRadio.opus ? 1 : 0, e: end ? 1 : 0 })); }
+    function fine() { var all = true; each(function (p) { if (rides(p) && !p.opus) all = false; }); return all; }
+    function hush() { var n = 0; each(function (p) { if (rides(p) && p.says) n++; }); return n >= 3; } // Three voices at once are plenty, and the server takes only so many pieces.
     function breathe() { // Listens to the microphone only while somebody needs the second way.
       var need = wave && mic && riders() > 0; if (!need && ear2) { ear2(); ear2 = null; }
-      if (need && !ear2) { sing(); ear2 = window.friendRadio.listen(ctx, mic, function (a) { if (self.mic()) { air(a); if (!talk) { talk = true; quiet = 0; tell(); } } }); }
+      if (need && !ear2) { sing(); ear2 = window.friendRadio.listen(ctx, mic, function (a, end) { if (self.mic()) { air(a, end); if (!talk) { talk = true; quiet = 0; tell(); } } }, fine, hush); }
     }
     function sing() { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state !== 'running') ctx.resume().catch(function () {}); }
     function touch() { if (ctx && ctx.state !== 'running') ctx.resume().catch(function () {}); }
@@ -79,10 +81,10 @@
     self.gone = drop;
     self.radio = function (on) { wave = on; each(function (p) { p.near = 0; }); if (on) { ping = Date.now(); air(); } breathe(); tell(); };
     self.hear = function (json) {
-      var d = JSON.parse(json), p = peers[d.f]; if (!open || !p || p.s !== d.s) return; var first = !rides(p); p.near = Date.now(); p.hismic = !!d.m;
+      var d = JSON.parse(json), p = peers[d.f]; if (!open || !p || p.s !== d.s) return; var first = !rides(p); p.near = Date.now(); p.hismic = !!d.m; p.opus = !!d.o;
       if (first) { air(); breathe(); tell(); } else if (!d.a) tell();
       if (!d.a || p.up) return; sing(); if (!p.voice) { p.voice = window.friendRadio.speaker(ctx); sound(p); }
-      p.voice.play(d.a); got++; var was = p.says; p.says = true; clearTimeout(p.hush); p.hush = setTimeout(function () { p.says = false; tell(); }, 700); if (!was) tell();
+      p.voice.play(d.a, !!d.e); got++; var was = p.says; p.says = true; clearTimeout(p.hush); p.hush = setTimeout(function () { p.says = false; tell(); }, 700); if (!was) tell();
     };
     var tick = setInterval(function () {
       var now = Date.now();

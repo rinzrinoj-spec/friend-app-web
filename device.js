@@ -46,3 +46,23 @@
   };
   if (can) navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.open) { pend = { call: e.data.open.call || '', chat: e.data.open.chat || '' }; if (window.friendPush.opened) window.friendPush.opened(); } });
 })();
+// Choosing, opening and saving documents. Used by lib/files_web.dart.
+(function () {
+  window.friendFile = {
+    pick: function (max) {
+      return new Promise(function (done) {
+        var i = document.createElement('input'), over = false; i.type = 'file'; i.multiple = true; i.style.display = 'none'; document.body.appendChild(i);
+        function end(list) { if (over) return; over = true; i.remove(); done(list); }
+        i.onchange = async function () {
+          var out = []; for (var f of Array.from(i.files).slice(0, 10)) { var b = null; if (f.size <= max) try { b = await f.arrayBuffer(); } catch (e) {} out.push({ name: f.name, type: f.type || 'application/octet-stream', size: f.size, bytes: b }); }
+          end(out);
+        };
+        i.addEventListener('cancel', function () { end([]); }); i.click();
+      });
+    },
+    // With a name the file is saved on the phone; without one the browser shows it.
+    open: function (url, name) {
+      var a = document.createElement('a'); a.href = name ? url + (url.indexOf('?') < 0 ? '?' : '&') + 'download=' + encodeURIComponent(name) : url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+    }
+  };
+})();
