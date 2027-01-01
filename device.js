@@ -35,7 +35,8 @@
       if (!can) return ''; if (ask && await Notification.requestPermission() !== 'granted') return ''; if (Notification.permission !== 'granted') return '';
       await reg(); var r = await navigator.serviceWorker.ready, k = key(vapid), s = await r.pushManager.getSubscription();
       if (s && s.options.applicationServerKey && b64(s.options.applicationServerKey) !== btoa(String.fromCharCode.apply(null, k))) { await s.unsubscribe(); s = null; }
-      s = s || await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k }); return JSON.stringify(s.toJSON());
+      s = s || await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k }); if (ask) r.showNotification('Notifications are on', { body: 'Calls and messages will reach this phone.', tag: 'friend-on', icon: 'icons/Icon-192.png', badge: 'icons/Icon-192.png' }).catch(function () {});
+      return JSON.stringify(s.toJSON());
     },
     off: async function () { if (!can) return ''; var r = await navigator.serviceWorker.getRegistration(), s = r && await r.pushManager.getSubscription(); if (!s) return ''; var e = s.endpoint; await s.unsubscribe(); return e; },
     clear: async function (tag) { if (!can) return; var r = await navigator.serviceWorker.getRegistration(); if (r) (await r.getNotifications({ tag: tag })).forEach(function (n) { n.close(); }); },

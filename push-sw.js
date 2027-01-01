@@ -4,10 +4,17 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (e) => {
   let d = {}; try { d = e.data.json(); } catch (_) {}
   if (navigator.setAppBadge && d.badge) navigator.setAppBadge(d.badge).catch(() => {});
-  e.waitUntil(self.registration.showNotification(d.title || 'Friend App', {
+  const at = Date.now();
+  e.waitUntil((async () => {
+    // A message in the same chat, such as the missed call, ends the ringing.
+    if (!d.call) for (const n of await self.registration.getNotifications()) if (n.data && n.data.call && n.data.chat === d.chat) n.close();
+    await self.registration.showNotification(d.title || 'Friend App', {
     body: d.body || '', tag: d.tag || 'friend', renotify: true, icon: d.icon || 'icons/Icon-192.png', silent: !!d.silent, badge: 'icons/Icon-192.png',
-    vibrate: d.silent ? undefined : d.call ? [500, 250, 500, 250, 500, 250, 500] : [180], requireInteraction: !!d.call, data: { chat: d.chat, call: d.call },
-  }));
+    vibrate: d.silent ? undefined : d.call ? [900, 400, 900, 400, 900, 400, 900, 400, 900] : [180], requireInteraction: !!d.call, data: { chat: d.chat, call: d.call, at },
+    });
+    // The server rings every few seconds while the call lasts. When that stops, so does the notification.
+    if (d.call) { await new Promise((r) => setTimeout(r, 14000)); for (const n of await self.registration.getNotifications({ tag: d.tag })) if (n.data && n.data.at === at) n.close(); }
+  })());
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close(); const d = e.notification.data || {};

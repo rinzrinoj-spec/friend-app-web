@@ -77,17 +77,35 @@
 // Offers to keep the app on the home screen. Used by lib/install_web.dart.
 (function () {
   var ask = null, ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), android = /Android/.test(ua);
+  // Huawei's own browser calls itself Android, but there is no Chrome to go to and its home screen icon opens in the browser.
+  var huawei = /HuaweiBrowser|OpenHarmony|ArkWeb/i.test(ua);
+  var root = document.documentElement, enter = root.requestFullscreen || root.webkitRequestFullscreen, want = false;
+  function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+  function goFull() { return enter ? Promise.resolve(enter.call(root)) : Promise.reject(new Error('no full screen')); }
+  try { want = huawei && localStorage.getItem('friend_full') === 'on'; } catch (e) {}
   var me = window.friendInstall = {
     changed: null,
     way: function () {
       if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) return '';
-      return ask ? 'prompt' : android ? 'chrome' : ios ? 'share' : '';
+      return huawei ? 'huawei' : ask ? 'prompt' : android ? 'chrome' : ios ? 'share' : '';
     },
     go: function () {
       if (ask) { var a = ask; ask = null; a.prompt(); a.userChoice.then(function (r) { if (r.outcome !== 'accepted') ask = a; tell(); }); return; }
       if (android) location.href = 'intent://' + location.host + location.pathname + location.search + '#Intent;scheme=https;package=com.android.chrome;end';
+    },
+    wantsFull: function () { return want; },
+    // Without the browser's bars, now and each time the app is opened. False when the browser refuses.
+    full: async function (on) {
+      try { if (on) { if (!isFull()) await goFull(); } else if (isFull()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) { if (on) return false; }
+      want = on; try { on ? localStorage.setItem('friend_full', 'on') : localStorage.removeItem('friend_full'); } catch (e) {}
+      return true;
     }
   };
+  // A browser allows full screen only after a touch, so the first one brings it back. It waits a moment because opening
+  // photos or another app needs that same touch, and it never moves the page while someone is typing.
+  if (huawei) addEventListener('pointerup', function () {
+    if (want) setTimeout(function () { var el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement; if (want && !isFull() && !document.hidden && !(el && /^(INPUT|TEXTAREA)$/.test(el.tagName))) goFull().catch(function () {}); }, 350);
+  }, true);
   function tell() { if (me.changed) me.changed(); }
   addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); ask = e; tell(); });
   addEventListener('appinstalled', function () { ask = null; me.way = function () { return ''; }; tell(); });
