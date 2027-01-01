@@ -41,6 +41,7 @@
     off: async function () { if (!can) return ''; var r = await navigator.serviceWorker.getRegistration(), s = r && await r.pushManager.getSubscription(); if (!s) return ''; var e = s.endpoint; await s.unsubscribe(); return e; },
     clear: async function (tag) { if (!can) return; var r = await navigator.serviceWorker.getRegistration(); if (r) (await r.getNotifications({ tag: tag })).forEach(function (n) { n.close(); }); },
     badge: function (n) { try { n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch (e) {} },
+    home: function (url, key) { if (can && window.caches) caches.open('friend-home').then(function (c) { return c.put('home', new Response(JSON.stringify({ url: url, key: key }))); }).catch(function () {}); },
     take: function () { var p = pend; pend = null; return p ? JSON.stringify(p) : ''; }
   };
   if (can) navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.open) { pend = { call: e.data.open.call || '', chat: e.data.open.chat || '' }; if (window.friendPush.opened) window.friendPush.opened(); } });
