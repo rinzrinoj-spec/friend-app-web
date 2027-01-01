@@ -1,18 +1,31 @@
 // Calls straight from phone to phone, for small groups. Each pair of phones finds each other through short notes
-// carried by the family's own server; sound and pictures never pass through it. Used by voice.js.
+// carried by the family's own server. Where the networks do not allow a straight way, which is common between mobile
+// networks, sound goes over that server instead (radio.js); pictures need the straight way. Used by voice.js.
 (function () {
   var ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+  // radio: want(on) asks for the second way, send(piece) uses it.
   // room and my: who is where. send(to, note) and tell() belong to voice.js; an empty "to" means everyone in the room.
-  window.friendDirect = function (room, my, send, tell) {
+  window.friendDirect = function (room, my, send, tell, radio) {
     var peers = {}, session = Math.random().toString(36).slice(2, 12), mic = null, cam = null, open = true, began = Date.now(), hello = 0, hear = true, volume = 1;
     var ctx = null, meter = null, talk = false, quiet = 0, facing = 'user', self = { room: room };
+    var wave = false, asked = false, calm = 0, ping = 0, ear2 = null, got = 0; // The second way: open, asked for, when last needed.
+    function rides(p) { return wave && !p.up && Date.now() - (p.near || 0) < 16000; }
+    function riders() { var n = 0; each(function (p) { if (rides(p)) n++; }); return n; }
+    function air(a) { if (wave) radio.send(JSON.stringify({ f: my, s: session, m: self.mic() ? 1 : 0, a: a || '' })); }
+    function breathe() { // Listens to the microphone only while somebody needs the second way.
+      var need = wave && mic && riders() > 0; if (!need && ear2) { ear2(); ear2 = null; }
+      if (need && !ear2) { sing(); ear2 = window.friendRadio.listen(ctx, mic, function (a) { if (self.mic()) { air(a); if (!talk) { talk = true; quiet = 0; tell(); } } }); }
+    }
+    function sing() { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state !== 'running') ctx.resume().catch(function () {}); }
+    function touch() { if (ctx && ctx.state !== 'running') ctx.resume().catch(function () {}); }
+    document.addEventListener('pointerup', touch, true);
     function each(f) { Object.keys(peers).forEach(function (k) { f(peers[k]); }); }
     function note(p, d) { d.s = session; d.r = p.s; send(p.id, d); }
     function greet() { hello = Date.now(); send('', { t: 'hello', s: session }); }
     function share() { var d = JSON.stringify({ mic: self.mic(), cam: self.cam(), talk: talk }); each(function (p) { if (p.wire.readyState === 'open') try { p.wire.send(d); } catch (e) {} }); }
-    function sound(p) { if (!p.audio) return; p.audio.muted = !hear || volume === 0; try { p.audio.volume = volume; } catch (e) {} }
+    function sound(p) { if (p.voice) p.voice.level(hear ? volume : 0); if (!p.audio) return; p.audio.muted = !hear || volume === 0; try { p.audio.volume = volume; } catch (e) {} }
     function play(p) { if (p.audio) { var x = p.audio.play(); if (x) x.catch(function () {}); } }
-    function drop(id) { var p = peers[id]; if (!p) return; delete peers[id]; p.gone = true; clearTimeout(p.t); if (p.audio) { p.audio.srcObject = null; p.audio.remove(); } p.pc.close(); tell(); }
+    function drop(id) { var p = peers[id]; if (!p) return; delete peers[id]; p.gone = true; clearTimeout(p.t); clearTimeout(p.hush); if (p.voice) p.voice.close(); if (p.audio) { p.audio.srcObject = null; p.audio.remove(); } p.pc.close(); tell(); }
     function peer(id, s) {
       var p = peers[id]; if (p && p.s === s) return p; if (p) drop(id);
       p = peers[id] = { id: id, s: s, lead: my > id, n: 0, tried: 0, down: Date.now(), up: false, early: [], out: [], job: Promise.resolve(), mic: false, cam: false, talk: false };
@@ -64,12 +77,22 @@
       p.job = p.job.then(function () { return take(p, d); }).catch(function (e) { self.trouble = String(e); });
     };
     self.gone = drop;
+    self.radio = function (on) { wave = on; each(function (p) { p.near = 0; }); if (on) { ping = Date.now(); air(); } breathe(); tell(); };
+    self.hear = function (json) {
+      var d = JSON.parse(json), p = peers[d.f]; if (!open || !p || p.s !== d.s) return; var first = !rides(p); p.near = Date.now(); p.hismic = !!d.m;
+      if (first) { air(); breathe(); tell(); } else if (!d.a) tell();
+      if (!d.a || p.up) return; sing(); if (!p.voice) { p.voice = window.friendRadio.speaker(ctx); sound(p); }
+      p.voice.play(d.a); got++; var was = p.says; p.says = true; clearTimeout(p.hush); p.hush = setTimeout(function () { p.says = false; tell(); }, 700); if (!was) tell();
+    };
     var tick = setInterval(function () {
       var now = Date.now();
       each(function (p) {
         if (p.up) return;
-        if (now - p.down > 5000 && now - p.tried > 6000) { p.tried = now; if (p.lead) p.job = p.job.then(function () { if (!p.gone && !p.up) return offer(p); }).catch(function () {}); else note(p, { t: 'hello' }); }
+        if (now - p.down > 5000 && now - p.tried > (rides(p) ? 45000 : p.n > 8 ? 20000 : 6000)) { p.tried = now; if (p.lead) p.job = p.job.then(function () { if (!p.gone && !p.up) return offer(p); }).catch(function () {}); else note(p, { t: 'hello' }); }
       });
+      var short = false; each(function (p) { if (!p.up && now - p.down > 2500) short = true; }); if (short) calm = now;
+      if (radio && short !== asked && (short || now - calm > 10000)) { asked = short; radio.want(short); }
+      if (wave && now - ping > 5000) { ping = now; air(); } breathe();
       if (now - hello > (now - began < 15000 ? 4000 : 30000)) greet(); // Again now and then, in case a note was lost.
     }, 1000);
     function listen() {
@@ -89,9 +112,9 @@
       if (on && (!mic || mic.readyState !== 'live')) {
         var s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
         if (!open) return s.getTracks().forEach(function (t) { t.stop(); });
-        mic = s.getAudioTracks()[0]; listen(); each(fill);
+        mic = s.getAudioTracks()[0]; if (ear2) { ear2(); ear2 = null; } listen(); each(fill); breathe();
       }
-      if (mic) mic.enabled = on; share();
+      if (mic) mic.enabled = on; share(); air();
     };
     async function shoot() {
       var s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } } });
@@ -100,15 +123,17 @@
     self.setCam = async function (on) { if (cam) cam.stop(); cam = null; self.own = null; try { if (on) await shoot(); } finally { each(fill); share(); } };
     self.flip = async function (side) { facing = side; await self.setCam(true); };
     self.films = function () { var a = []; each(function (p) { if (p.up && p.cam && p.film) a.push(p.film); }); return a; };
-    self.people = function () { var a = [{ id: my, speaking: talk && self.mic(), mic: self.mic(), cam: self.cam() }]; each(function (p) { if (p.up) a.push({ id: p.id, speaking: p.talk && p.mic, mic: p.mic, cam: p.cam }); }); return a; };
-    self.linked = function () { var n = 0, up = 0; each(function (p) { n++; if (p.up) up++; }); return up > 0 || (n === 0 && room.indexOf('table-') === 0); };
+    self.people = function () { var a = [{ id: my, speaking: talk && self.mic(), mic: self.mic(), cam: self.cam() }]; each(function (p) { if (p.up) a.push({ id: p.id, speaking: p.talk && p.mic, mic: p.mic, cam: p.cam }); else if (rides(p)) a.push({ id: p.id, speaking: !!p.says, mic: !!p.hismic, cam: false }); }); return a; };
+    self.soundOnly = function () { var n = 0; each(function (p) { if (p.up) n++; }); return n === 0 && riders() > 0; };
+    self.linked = function () { var n = 0, up = 0; each(function (p) { n++; if (p.up) up++; }); return up > 0 || riders() > 0 || (n === 0 && room.indexOf('table-') === 0); };
     self.setHear = function (on) { hear = on; each(sound); };
     self.setVolume = function (v) { volume = v; each(sound); };
     self.wake = function () { if (ctx) ctx.resume().catch(function () {}); each(play); if (mic && mic.enabled && mic.readyState !== 'live') self.setMic(true).then(tell, function () {}); };
-    self.heard = async function () { var n = 0; for (var k in peers) (await peers[k].pc.getStats()).forEach(function (x) { if (x.type === 'inbound-rtp' && x.kind === 'audio') n += x.packetsReceived || 0; }); return n; };
-    self.look = function () { var a = []; each(function (p) { a.push([p.id.slice(0, 4), p.lead, p.n, p.up, p.pc.connectionState, p.pc.iceConnectionState, p.pc.signalingState]); }); return JSON.stringify([a, self.trouble]); };
+    self.heard = async function () { var n = 0; for (var k in peers) (await peers[k].pc.getStats()).forEach(function (x) { if (x.type === 'inbound-rtp' && x.kind === 'audio') n += x.packetsReceived || 0; }); return n + got * 12; };
+    self.pieces = function () { return got; };
+    self.look = function () { var a = []; each(function (p) { a.push([p.id.slice(0, 4), p.lead, p.n, p.up, p.pc.connectionState, p.pc.iceConnectionState, p.pc.signalingState, rides(p) ? 'over the server' : '']); }); return JSON.stringify([a, self.trouble]); };
     self.close = function () {
-      if (!open) return; send('', { t: 'bye', s: session }); open = false; clearInterval(tick); clearInterval(ear);
+      if (!open) return; send('', { t: 'bye', s: session }); open = false; clearInterval(tick); clearInterval(ear); document.removeEventListener('pointerup', touch, true); wave = false; if (ear2) ear2(); ear2 = null;
       Object.keys(peers).forEach(drop); if (mic) mic.stop(); if (cam) cam.stop(); mic = cam = null; if (ctx) ctx.close().catch(function () {});
     };
     greet();

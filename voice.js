@@ -2,7 +2,7 @@
 // browser library when the family has its own call server. Used by lib/voice_web.dart.
 (function () {
   var room = null, line = null, loading = null, turn = 0, stage = null, facing = 'user';
-  var me = window.friendVoice = { state: 'off', error: '', mic: false, cam: false, hear: true, volume: 1, changed: null, send: null };
+  var me = window.friendVoice = { state: 'off', error: '', mic: false, cam: false, hear: true, volume: 1, changed: null, send: null, want: null, air: null };
   function tell() { draw(); if (me.changed) me.changed(); }
   function load() {
     return loading = loading || new Promise(function (ok, no) {
@@ -38,16 +38,18 @@
         if (p.identity) people.push({ id: p.identity, speaking: p.isSpeaking && p.isMicrophoneEnabled, mic: p.isMicrophoneEnabled, cam: p.isCameraEnabled });
       });
     }
-    return JSON.stringify({ state: me.state, error: me.error, mic: me.mic, cam: me.cam, hear: me.hear, volume: me.volume, linked: line ? line.linked() : true, people: people });
+    return JSON.stringify({ state: me.state, error: me.error, mic: me.mic, cam: me.cam, hear: me.hear, volume: me.volume, linked: line ? line.linked() : true, soundOnly: line ? line.soundOnly() : false, people: people });
   };
   function clear() { if (room) { var old = room; room = null; old.disconnect(); } if (line) { var was = line; line = null; was.close(); } }
   me.direct = async function (where, my, video) {
     ++turn; clear(); me.error = '';
-    var d = line = window.friendDirect(where, my, function (to, note) { if (me.send) me.send(where, to, JSON.stringify(note)); }, function () { if (d === line) tell(); });
+    var d = line = window.friendDirect(where, my, function (to, note) { if (me.send) me.send(where, to, JSON.stringify(note)); }, function () { if (d === line) tell(); }, { want: function (on) { if (me.want) me.want(where, on); }, send: function (piece) { if (me.air) me.air(where, piece); } });
     d.setHear(me.hear); d.setVolume(me.volume); me.state = 'on'; tell();
     await me.setMic(true); if (video && d === line) await me.setCam(true);
   };
   me.note = function (where, from, json) { if (line && line.room === where) line.note(from, JSON.parse(json)); };
+  me.radio = function (where, on) { if (line && line.room === where) line.radio(on); };
+  me.radioIn = function (where, json) { if (line && line.room === where) line.hear(json); };
   me.gone = function (where, id) { if (line && line.room === where) line.gone(id); };
   me.join = async function (url, token, video) {
     var mine = ++turn; clear();
@@ -94,6 +96,7 @@
     for (var p of room.remoteParticipants.values()) for (var t of p.audioTrackPublications.values()) { var r = t.track && await t.track.getRTCStatsReport(); if (r) r.forEach(function (x) { if (x.type === 'inbound-rtp') n += x.packetsReceived || 0; }); }
     return n;
   };
+  me.pieces = function () { return line ? line.pieces() : 0; };
   me.look = function () { return line ? line.look() : ''; };
   me.leave = function () { turn++; clear(); me.state = 'off'; me.mic = false; me.cam = false; facing = 'user'; me.error = ''; tell(); };
   document.addEventListener('visibilitychange', function () { if (!document.hidden && line) line.wake(); if (!document.hidden && room) room.startAudio().catch(function () {}); });
