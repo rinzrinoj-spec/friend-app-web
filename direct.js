@@ -8,6 +8,7 @@
   window.friendDirect = function (room, my, send, tell, radio) {
     var peers = {}, session = Math.random().toString(36).slice(2, 12), mic = null, cam = null, open = true, began = Date.now(), hello = 0, hear = true, volume = 1;
     var ctx = null, meter = null, talk = false, quiet = 0, facing = 'user', self = { room: room };
+    var bundle = new MediaStream(); // Names the sound and picture of one person as belonging together, which the phone apps want.
     var wave = false, asked = false, calm = 0, ping = 0, ear2 = null, got = 0; // The second way: open, asked for, when last needed.
     function rides(p) { return wave && !p.up && Date.now() - (p.near || 0) < 16000; }
     function riders() { var n = 0; each(function (p) { if (rides(p)) n++; }); return n; }
@@ -49,7 +50,7 @@
         var up = pc.connectionState === 'connected'; if (up === p.up) return;
         p.up = up; p.down = up ? 0 : Date.now(); if (up) { play(p); share(); } tell();
       };
-      if (p.lead) { p.a = pc.addTransceiver('audio', { direction: 'sendrecv' }); p.v = pc.addTransceiver('video', { direction: 'sendrecv' }); fill(p); }
+      if (p.lead) { p.a = pc.addTransceiver('audio', { direction: 'sendrecv', streams: [bundle] }); p.v = pc.addTransceiver('video', { direction: 'sendrecv', streams: [bundle] }); fill(p); }
       return p;
     }
     function picture(track) { return { attach: function (v) { v.srcObject = new MediaStream([track]); var x = v.play(); if (x) x.catch(function () {}); }, detach: function (v) { v.srcObject = null; } }; }
@@ -65,7 +66,7 @@
       if (d.t === 'hello' || d.t === 'hi') { if (p.lead && !p.up && Date.now() - p.tried > 1500) await offer(p); return; }
       if (d.t === 'offer' && !p.lead) {
         await p.pc.setRemoteDescription({ type: 'offer', sdp: d.d });
-        if (!p.a) p.pc.getTransceivers().forEach(function (t) { t.direction = 'sendrecv'; if (t.receiver.track.kind === 'audio') p.a = t; else p.v = t; });
+        if (!p.a) p.pc.getTransceivers().forEach(function (t) { t.direction = 'sendrecv'; if (t.sender.setStreams) t.sender.setStreams(bundle); if (t.receiver.track.kind === 'audio') p.a = t; else p.v = t; });
         await fill(p); await p.pc.setLocalDescription(await p.pc.createAnswer()); p.tried = Date.now();
         if (!p.gone) note(p, { t: 'answer', n: d.n, d: p.pc.localDescription.sdp }); await late(p);
       } else if (d.t === 'answer' && p.lead && d.n === p.n && p.pc.signalingState === 'have-local-offer') { await p.pc.setRemoteDescription({ type: 'answer', sdp: d.d }); await late(p); }
