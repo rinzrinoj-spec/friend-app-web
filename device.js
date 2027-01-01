@@ -7,7 +7,7 @@
     start: async function () {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-        var type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(function (x) { return window.MediaRecorder && MediaRecorder.isTypeSupported(x); });
+        var type = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(function (x) { return window.MediaRecorder && MediaRecorder.isTypeSupported(x); });
         if (!type) { off(); return 'unsupported'; }
         rec = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 32000 }); chunks = [];
         rec.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
@@ -60,6 +60,19 @@
         i.addEventListener('cancel', function () { end([]); }); i.click();
       });
     },
+    small: async function (photo, side) {
+      var b = await createImageBitmap(new Blob([photo])), k = Math.min(1, side / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(b.width * k)); c.height = Math.max(1, Math.round(b.height * k));
+      c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); b.close(); var f = await new Promise(function (r) { c.toBlob(r, 'image/jpeg', .72); }); return f ? await f.arrayBuffer() : null;
+    },
+    where: function () {
+      return new Promise(function (done) {
+        if (!navigator.geolocation) return done('none');
+        navigator.geolocation.getCurrentPosition(function (p) { done(p.coords.latitude.toFixed(6) + ',' + p.coords.longitude.toFixed(6)); }, function (e) { done(e.code === 1 ? 'denied' : 'none'); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+      });
+    },
+    contact: navigator.contacts && navigator.contacts.select ? async function () {
+      try { var c = (await navigator.contacts.select(['name', 'tel'], { multiple: false }))[0]; return c ? (c.name && c.name[0] || '') + '\n' + (c.tel && c.tel[0] || '') : ''; } catch (e) { return ''; }
+    } : null,
     // With a name the file is saved on the phone; without one the browser shows it.
     open: function (url, name) {
       var a = document.createElement('a'); a.href = name ? url + (url.indexOf('?') < 0 ? '?' : '&') + 'download=' + encodeURIComponent(name) : url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
