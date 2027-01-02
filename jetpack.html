@@ -1,0 +1,166 @@
+<!doctype html>
+<meta charset="utf-8"><title>Jetpack Warriors</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="robots" content="noindex,nofollow">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#151030;color:#fff;font:16px system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block;width:100%;height:100%}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;background:#151030ee;text-align:center;padding:16px}
+button,input{font:600 18px system-ui;border:0;border-radius:12px;padding:12px 22px}
+button{background:#ffb02e;color:#241400}input{width:9em;text-align:center;text-transform:uppercase}
+#code{font-size:34px;letter-spacing:6px;font-weight:800}
+h1{margin:0}
+</style>
+<canvas id="c"></canvas>
+<div id="menu">
+  <h1>Jetpack Warriors</h1>
+  <div id="say">Two players, each on their own phone.</div>
+  <div id="code"></div>
+  <button id="make">New game</button>
+  <input id="in" maxlength="6" placeholder="CODE" autocomplete="off">
+  <button id="join">Join</button>
+</div>
+<script>
+'use strict';
+var SERVER = 'mdnolmgitontfxvzxsap', KEY = 'sb_publishable_8M0OvOT2RX2UqT34LhpSFA_cTgBnKge';
+var $ = function (id) { return document.getElementById(id); };
+var W = 1600, H = 900, R = 22;
+var walls = [[0,860,1600,40],[180,660,300,30],[1120,660,300,30],[640,540,320,30],[80,380,260,30],[1260,380,260,30],[520,240,200,30],[880,240,200,30],[780,700,40,160]];
+var starts = [[120,800],[1480,800]];
+var me, foe = null, shots = [], keys = {}, pads = {move:null, aim:null}, wire = null, pc = null, host = false, seat = 0, last = 0, sent = 0, heard = 0, playing = false;
+
+function fresh(s) { return {x:starts[s][0], y:starts[s][1], vx:0, vy:0, hp:100, fuel:100, aim:s ? Math.PI : 0, score:0, cool:0, dead:0}; }
+function blocked(x, y, r) { if (x - r < 0 || x + r > W || y - r < 0 || y + r > H) return true; return walls.some(function (w) { return x + r > w[0] && x - r < w[0] + w[2] && y + r > w[1] && y - r < w[1] + w[3]; }); }
+
+function step(dt) {
+  var p = me;
+  if (p.dead) { p.dead -= dt; if (p.dead <= 0) { var s = p.score; me = p = fresh(seat); p.score = s; } return; }
+  var mx = (keys.d ? 1 : 0) - (keys.a ? 1 : 0), fly = !!keys.w, fire = !!keys.f;
+  if (pads.move) { mx = pads.move.x; fly = pads.move.y < -0.35; }
+  if (pads.aim) { p.aim = Math.atan2(pads.aim.y, pads.aim.x); fire = Math.hypot(pads.aim.x, pads.aim.y) > 0.5; }
+  else if (keys.f) p.aim = Math.atan2(foe ? foe.y - p.y : 0, foe ? foe.x - p.x : 1);
+  p.vx = mx * 320;
+  p.vy += 1100 * dt;
+  if (fly && p.fuel > 0) { p.vy = Math.max(p.vy - 2300 * dt, -380); p.fuel = Math.max(0, p.fuel - 40 * dt); }
+  var ground = blocked(p.x, p.y + 2, R);
+  if (ground && !fly) p.fuel = Math.min(100, p.fuel + 60 * dt);
+  var nx = p.x + p.vx * dt; if (!blocked(nx, p.y, R)) p.x = nx;
+  var ny = p.y + p.vy * dt; if (!blocked(p.x, ny, R)) p.y = ny; else p.vy = 0;
+  p.cool -= dt;
+  if (fire && p.cool <= 0) {
+    p.cool = 0.28;
+    var b = {x:p.x + Math.cos(p.aim) * 34, y:p.y + Math.sin(p.aim) * 34, vx:Math.cos(p.aim) * 900, vy:Math.sin(p.aim) * 900, mine:true, t:1.4};
+    shots.push(b); tell({b:[b.x, b.y, b.vx, b.vy]});
+  }
+}
+// Each phone decides only whether it was hit itself, so the two never disagree about a life.
+function fly(dt) {
+  shots = shots.filter(function (b) {
+    b.t -= dt; b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.t <= 0 || blocked(b.x, b.y, 4)) return false;
+    var who = b.mine ? foe : me;
+    if (who && !who.dead && Math.hypot(who.x - b.x, who.y - b.y) < R + 4) {
+      if (!b.mine) { me.hp -= 20; if (me.hp <= 0) { me.hp = 0; me.dead = 3; tell({k:1}); } }
+      return false;
+    }
+    return true;
+  });
+}
+function tell(m) { if (wire && wire.readyState === 'open') wire.send(JSON.stringify(m)); }
+function num(v) { return typeof v === 'number' && isFinite(v); }
+function hear(e) {
+  var m = JSON.parse(e.data); heard = performance.now();
+  if (Array.isArray(m.p) && m.p.every(num)) foe = {x:m.p[0], y:m.p[1], aim:m.p[2], hp:m.p[3], dead:m.p[4], score:m.p[5]};
+  if (Array.isArray(m.b) && m.b.every(num)) shots.push({x:m.b[0], y:m.b[1], vx:m.b[2], vy:m.b[3], mine:false, t:1.4});
+  if (m.k) me.score++;
+}
+
+var cv = $('c'), g = cv.getContext('2d');
+function view() { var k = Math.min(cv.width / W, cv.height / H); return {k:k, x:(cv.width - W * k) / 2, y:(cv.height - H * k) / 2}; }
+function man(p, colour) {
+  if (p.dead) return;
+  g.fillStyle = '#777'; g.fillRect(p.x - (Math.cos(p.aim) < 0 ? -12 : 28), p.y - 14, 16, 30);
+  g.fillStyle = colour; g.beginPath(); g.arc(p.x, p.y, R, 0, 7); g.fill();
+  g.strokeStyle = '#fff'; g.lineWidth = 9; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x + Math.cos(p.aim) * 36, p.y + Math.sin(p.aim) * 36); g.stroke();
+  g.fillStyle = '#400'; g.fillRect(p.x - 28, p.y - 42, 56, 8); g.fillStyle = '#4e4'; g.fillRect(p.x - 28, p.y - 42, 0.56 * p.hp, 8);
+}
+function draw() {
+  if (cv.width !== innerWidth * devicePixelRatio || cv.height !== innerHeight * devicePixelRatio) { cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height);
+  var v = view(); g.setTransform(v.k, 0, 0, v.k, v.x, v.y);
+  var sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#241a55'); sky.addColorStop(1, '#6a3b7a'); g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#2f9e6e'; walls.forEach(function (w) { g.fillRect(w[0], w[1], w[2], w[3]); });
+  if (foe) man(foe, '#ff5d6c'); man(me, '#3fa9ff');
+  g.fillStyle = '#ffe066'; shots.forEach(function (b) { g.beginPath(); g.arc(b.x, b.y, 6, 0, 7); g.fill(); });
+  g.fillStyle = '#fff'; g.font = '700 40px system-ui'; g.textAlign = 'center';
+  g.fillText('You ' + me.score + '  :  ' + (foe ? foe.score : 0) + ' Friend', W / 2, 60);
+  g.fillStyle = '#ffb02e'; g.fillRect(40, 40, me.fuel * 2.4, 16); g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(40, 40, 240, 16);
+  if (me.dead) g.fillText('Back in ' + Math.ceil(me.dead), W / 2, H / 2);
+  if (heard && performance.now() - heard > 3000) g.fillText('Friend is not answering…', W / 2, 120);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  ['move', 'aim'].forEach(function (n) { var p = pads[n]; if (!p) return; var d = devicePixelRatio; g.strokeStyle = '#ffffff88'; g.lineWidth = 3 * d; g.beginPath(); g.arc(p.ox * d, p.oy * d, 55 * d, 0, 7); g.stroke(); g.fillStyle = '#ffffff66'; g.beginPath(); g.arc((p.ox + p.x * 55) * d, (p.oy + p.y * 55) * d, 24 * d, 0, 7); g.fill(); });
+}
+function loop(t) {
+  var dt = Math.min(0.033, (t - last) / 1000 || 0); last = t;
+  if (playing) { step(dt); fly(dt); draw(); if (t - sent > 50) { sent = t; tell({p:[me.x, me.y, me.aim, me.hp, me.dead > 0 ? 1 : 0, me.score]}); } }
+  requestAnimationFrame(loop);
+}
+
+// Left thumb moves and flies, right thumb aims and fires.
+function pad(e) {
+  var n = null; ['move', 'aim'].forEach(function (k) { if (pads[k] && pads[k].id === e.pointerId) n = k; });
+  if (e.type === 'pointerdown') { n = e.clientX < innerWidth / 2 ? 'move' : 'aim'; pads[n] = {id:e.pointerId, ox:e.clientX, oy:e.clientY, x:0, y:0}; }
+  if (!n) return;
+  if (e.type === 'pointerup' || e.type === 'pointercancel') { pads[n] = null; return; }
+  var x = (e.clientX - pads[n].ox) / 55, y = (e.clientY - pads[n].oy) / 55, l = Math.max(1, Math.hypot(x, y)); pads[n].x = x / l; pads[n].y = y / l;
+}
+['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(function (n) { cv.addEventListener(n, pad); });
+var map = {ArrowLeft:'a', ArrowRight:'d', ArrowUp:'w', ' ':'f', a:'a', d:'d', w:'w', f:'f'};
+addEventListener('keydown', function (e) { if (map[e.key]) keys[map[e.key]] = true; });
+addEventListener('keyup', function (e) { if (map[e.key]) keys[map[e.key]] = false; });
+
+// The two phones find each other through a private room on the family's server, then talk directly.
+function token() { try { var s = JSON.parse(localStorage.getItem('flutter.sb-' + SERVER + '-auth-token')); if (typeof s === 'string') s = JSON.parse(s); return s && s.access_token; } catch (e) { return null; } }
+function room(code, got) {
+  if (location.hostname === 'localhost') { var c = new BroadcastChannel('jetpack' + code); c.onmessage = function (e) { got(e.data); }; return Promise.resolve(function (m) { c.postMessage(m); }); }
+  return new Promise(function (ok, no) {
+    var t = token(); if (!t) return no('Open Friend App and sign in first.');
+    var ws = new WebSocket('wss://' + SERVER + '.supabase.co/realtime/v1/websocket?apikey=' + KEY + '&vsn=1.0.0'), topic = 'realtime:jetpack:' + code, ref = 0, beat;
+    function push(to, event, payload) { ws.send(JSON.stringify({topic:to, event:event, payload:payload, ref:String(++ref)})); }
+    ws.onopen = function () { push(topic, 'phx_join', {config:{broadcast:{self:false}, private:true}, access_token:t}); beat = setInterval(function () { push('phoenix', 'heartbeat', {}); }, 25000); };
+    ws.onerror = function () { no('No connection to the server.'); };
+    ws.onclose = function () { clearInterval(beat); };
+    ws.onmessage = function (e) {
+      var m = JSON.parse(e.data); if (m.topic !== topic) return;
+      if (m.event === 'phx_reply' && m.payload.response && m.ref === '1') {
+        if (m.payload.status !== 'ok') return no('The game room did not open. Sign in to Friend App again.');
+        ok(function (d) { push(topic, 'broadcast', {type:'broadcast', event:'s', payload:d}); });
+      }
+      if (m.event === 'broadcast') got(m.payload.payload);
+    };
+  });
+}
+function start() { playing = true; heard = performance.now(); $('menu').style.display = 'none'; }
+function gathered() { return new Promise(function (ok) { if (pc.iceGatheringState === 'complete') return ok(); pc.onicegatheringstatechange = function () { if (pc.iceGatheringState === 'complete') ok(); }; setTimeout(ok, 2500); }); }
+async function enter(code, asHost) {
+  host = asHost; seat = asHost ? 0 : 1; me = fresh(seat); foe = null; shots = [];
+  $('make').disabled = $('join').disabled = true;
+  pc = new RTCPeerConnection({iceServers:[{urls:['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']}]});
+  wire = pc.createDataChannel('game', {negotiated:true, id:0, ordered:false, maxRetransmits:0});
+  wire.onopen = start; wire.onmessage = hear;
+  pc.onconnectionstatechange = function () { if (pc.connectionState === 'failed') { $('menu').style.display = 'flex'; $('say').textContent = 'These two networks would not connect. Try with both on the same Wi-Fi.'; playing = false; } };
+  var send, offered = false, answered = false, knock = null;
+  try {
+    send = await room(code, async function (m) {
+      if (host && m.t === 'knock') { if (!offered) { offered = true; await pc.setLocalDescription(await pc.createOffer()); await gathered(); } if (!answered && pc.localDescription) send({t:'offer', d:pc.localDescription.sdp}); }
+      else if (host && m.t === 'answer' && !answered) { answered = true; await pc.setRemoteDescription({type:'answer', sdp:m.d}); }
+      else if (!host && m.t === 'offer') { clearInterval(knock); if (!offered) { offered = true; await pc.setRemoteDescription({type:'offer', sdp:m.d}); await pc.setLocalDescription(await pc.createAnswer()); await gathered(); } if (pc.localDescription) send({t:'answer', d:pc.localDescription.sdp}); }
+    });
+  } catch (e) { $('say').textContent = String(e); $('make').disabled = $('join').disabled = false; return; }
+  if (host) { $('code').textContent = code; $('say').textContent = 'Give this code to your friend and wait.'; }
+  else { $('say').textContent = 'Looking for the game…'; knock = setInterval(function () { if (!offered) send({t:'knock'}); }, 1500); send({t:'knock'}); }
+}
+$('make').onclick = function () { var a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', c = '', r = crypto.getRandomValues(new Uint8Array(6)); for (var i = 0; i < 6; i++) c += a[r[i] % a.length]; enter(c, true); };
+$('join').onclick = function () { var c = $('in').value.trim().toUpperCase(); if (c.length === 6) enter(c, false); else $('say').textContent = 'The code has six letters.'; };
+me = fresh(0); requestAnimationFrame(loop);
+</script>
